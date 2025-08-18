@@ -11,7 +11,10 @@ export class AppService implements OnModuleInit {
   private lastCameraEvent = 0; // Timestamp del último evento
   //private readonly cameraCooldown = 10000; // 10 segundos
   private firstart = true
-  private closedCameraCounter = 0
+  //private closedCameraCounter = 0
+  // Guardar el último par leído
+  private ultimoPar: [string, string] | null = null;
+
 
   onModuleInit() {
     this.initApp()
@@ -36,9 +39,9 @@ export class AppService implements OnModuleInit {
     await this.runAdb(['logcat', '-c']); // Limpia historial de logs
     await this.delay(1000);
 
-    console.log('[INIT] Abriendo app...');
-    await this.runAdb(['shell', 'monkey', '-p', 'com.condovive.guard', '-c', 'android.intent.category.LAUNCHER', '1']);
-    await this.delay(5000); // Dejar que cargue la UI
+    // console.log('[INIT] Abriendo app...');
+    // await this.runAdb(['shell', 'monkey', '-p', 'com.condovive.guard', '-c', 'android.intent.category.LAUNCHER', '1']);
+    // await this.delay(5000); // Dejar que cargue la UI
   }
 
   /**
@@ -50,10 +53,10 @@ export class AppService implements OnModuleInit {
 
     logProcess.stdout.on('data', async (chunk) => {
       const line = chunk.toString();
-      if (line.includes(this.triggerLog) && this.closedCameraCounter == 0) {
+      if (line.includes(this.triggerLog)) {
         const now = Date.now();
-        this.closedCameraCounter += 1;
-        if (now - this.lastCameraEvent < 6000) {
+
+        if (now - this.lastCameraEvent < 7000) {
           console.log('[LOG] 📷 Evento ignorado por startup');
           return;
         }
@@ -62,6 +65,20 @@ export class AppService implements OnModuleInit {
         console.log('[LOG] 📷 Evento de cierre de cámara detectado');
 
         const xml = await this.dumpUI();
+
+        const matches = [...xml.matchAll(/<node[^>]*class="android\.widget\.TextView"[^>]*text="([^"]*)"/g)];
+        const textos = matches.map(m => m[1]);
+
+        if (textos.length >= 2) {
+          const parActual: [string, string] = [textos[0], textos[1]];
+
+          if (this.ultimoPar && this.ultimoPar[0] === parActual[0] && this.ultimoPar[1] === parActual[1]) {
+            console.log('[LOG] 📷 Dump repetido, ignorando...');
+            return;
+          }
+
+          this.ultimoPar = parActual;
+        }
 
         if (xml.includes('This Invite Has Expired')) {
           console.log('[LOG] ⚠️ QR expirado');
@@ -72,6 +89,7 @@ export class AppService implements OnModuleInit {
           this.delay(1000)
           this.signal$.next('correcto'); // Continuar con el flujo
         }
+
       }
     });
 
@@ -114,12 +132,15 @@ export class AppService implements OnModuleInit {
   private async runAutomationLoop() {
     while (true) {
       if (this.firstart) {
+        console.log('[INIT] Abriendo app...');
+        await this.runAdb(['shell', 'monkey', '-p', 'com.condovive.guard', '-c', 'android.intent.category.LAUNCHER', '1']);
+        await this.delay(5000);
         console.log('[LOOP] Estado inicial: ir a menú y escanear QR');
-        await this.tap(50, 80);   // Menú
+        await this.tap(20, 80);   // Menú
         await this.delay(2000);
-        await this.tap(50, 650);  // Visitas
+        await this.tap(20, 450);  // Visitas
         await this.delay(2000);
-        await this.tap(100, 250); // Escáner QR
+        await this.tap(100, 200); // Escáner QR
         await this.delay(2000);
         this.firstart = false
       }
@@ -131,33 +152,40 @@ export class AppService implements OnModuleInit {
         console.log('[LOOP] Secuencia Aceptar Visita');
         await this.swipe(300, 650, 300, 0, 100); // Scroll
         await this.delay(1000);
-        await this.tap(300, 650); // Aceptar visita
+        await this.tap(340, 680); // Aceptar visita
         await this.delay(3000);
-        await this.tap(300, 550); // Otro OK
+        await this.tap(320, 470); // Otro OK
         await this.delay(1000);
         //await this.tap(120, 250); // Volver a escanear QR
       } else {
         console.log('[LOOP] Secuencia Denegar Visita.');
-        await this.tap(300, 650); // Aceptar visita
+        await this.tap(250, 400); // Aceptar visita
         await this.delay(1000);
         await this.swipe(300, 650, 300, 0, 100); // Scroll
         await this.delay(1000);
         await this.tap(50, 650); // Denegar Entrada
         await this.delay(1000);
-        await this.tap(300, 550); // rechazar
+        await this.tap(410, 450); // rechazar
         await this.delay(3000);
-        await this.tap(200, 550); // ok al rechazo
+        await this.tap(320, 470); // ok al rechazo
         await this.delay(1000);
 
       }
 
-      await this.runAdb(['shell', 'am', 'start', '-a', 'android.media.action.STILL_IMAGE_CAMERA',]);
-      await this.delay(4000);
-      await this.runAdb(['shell', 'monkey', '-p', 'com.condovive.guard', '-c', 'android.intent.category.LAUNCHER', '1']);
-      await this.delay(4000);
-      this.closedCameraCounter = 0
+      //await this.runAdb(['shell', 'am', 'force-stop', 'com.condovive.guard']);
+      // await this.delay(4000);
+      // await this.runAdb(['shell', 'monkey', '-p', 'com.condovive.guard', '-c', 'android.intent.category.LAUNCHER', '1']);
+      // await this.delay(4000);
+      //this.closedCameraCounter = 0
+      // if (Date.now() - this.lastCameraEvent > 60000) {
+      //   console.log("Resetear camara")
+      //   await this.tap(100, 200); 
+      //   await this.delay(10000);
+      //   await this.tap(100, 200); 
 
-      await this.tap(100, 250); // Escáner QR
+      // }
+
+      await this.tap(100, 200); // Escáner QR
 
     }
   }
